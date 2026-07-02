@@ -51,6 +51,19 @@ pub(crate) fn inject_permission_profile_env(
     }
 }
 
+pub fn apply_dependency_env(
+    env_map: &mut HashMap<String, String>,
+    dependency_env: &HashMap<String, String>,
+) {
+    if dependency_env.contains_key("WAYLAND_DISPLAY") {
+        for key in ["DISPLAY", "XAUTHORITY"] {
+            env_map.remove(key);
+        }
+    }
+
+    env_map.extend(dependency_env.clone());
+}
+
 #[cfg(all(test, target_os = "windows"))]
 fn create_env_from_vars<I>(
     vars: I,

@@ -18,6 +18,10 @@ use codex_network_proxy::NetworkProxy;
 use codex_protocol::config_types::WindowsSandboxLevel;
 use codex_protocol::models::AdditionalPermissionProfile;
 use codex_protocol::models::PermissionProfile;
+use codex_protocol::permissions::FileSystemAccessMode;
+use codex_protocol::permissions::FileSystemPath;
+use codex_protocol::permissions::FileSystemSandboxEntry;
+use codex_protocol::permissions::FileSystemSandboxKind;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
 use codex_protocol::permissions::NetworkSandboxPolicy;
 use codex_protocol::protocol::SandboxPolicy;
@@ -30,6 +34,17 @@ use std::path::Path;
 
 #[cfg(target_os = "windows")]
 const WINDOWS_SANDBOX_WRAPPER_SETUP_ENV_ALLOWLIST: &[&str] = &["USERNAME", "USERPROFILE"];
+
+#[cfg(target_os = "linux")]
+const GUI_SANDBOX_DEVICE_PATHS: &[&str] = &[
+    "/dev/dri",
+    "/dev/nvidia0",
+    "/dev/nvidiactl",
+    "/dev/nvidia-modeset",
+    "/dev/nvidia-uvm",
+    "/dev/nvidia-uvm-tools",
+    "/dev/nvidia-caps",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SandboxType {
@@ -348,8 +363,9 @@ impl SandboxManager {
             base_effective_permission_profile.clone(),
             managed_mitm_ca_trust_bundle_path.as_ref(),
         );
-        let (base_file_system_policy, base_network_policy) =
+        let (mut base_file_system_policy, base_network_policy) =
             base_effective_permission_profile.to_runtime_permissions();
+        add_gui_device_roots_if_needed(&mut base_file_system_policy, &command.env);
         let mut argv = Vec::with_capacity(1 + command.args.len());
         argv.push(command.program);
         argv.extend(command.args.into_iter().map(OsString::from));
@@ -614,6 +630,38 @@ fn add_windows_sandbox_wrapper_setup_env_from_vars(
         }
         env.retain(|existing, _| !existing.eq_ignore_ascii_case(&key));
         env.insert(key, value.to_string_lossy().into_owned());
+    }
+}
+
+fn add_gui_device_roots_if_needed(
+    file_system_policy: &mut FileSystemSandboxPolicy,
+    env: &HashMap<String, String>,
+) {
+    if !matches!(
+        env.get("WAYLAND_DISPLAY"),
+        Some(display) if display.starts_with("wayland-codex-")
+    ) {
+        return;
+    }
+
+    let FileSystemSandboxKind::Restricted = file_system_policy.kind else {
+        return;
+    };
+
+    #[cfg(target_os = "linux")]
+    {
+        for path in GUI_SANDBOX_DEVICE_PATHS {
+            let Ok(path) = AbsolutePathBuf::from_absolute_path(path) else {
+                continue;
+            };
+            let entry = FileSystemSandboxEntry {
+                path: FileSystemPath::Path { path },
+                access: FileSystemAccessMode::Write,
+            };
+            if !file_system_policy.entries.contains(&entry) {
+                file_system_policy.entries.push(entry);
+            }
+        }
     }
 }
 

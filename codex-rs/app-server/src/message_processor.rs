@@ -900,6 +900,7 @@ impl MessageProcessor {
         let rpc_gate = Arc::clone(&session.rpc_gate);
         let processor = Arc::clone(self);
         let span = request_context.span();
+        let codex_request = Box::new(codex_request);
         let request = QueuedInitializedRequest::new(
             rpc_gate,
             async move {
@@ -937,7 +938,7 @@ impl MessageProcessor {
     async fn handle_initialized_client_request(
         self: Arc<Self>,
         connection_request_id: ConnectionRequestId,
-        codex_request: ClientRequest,
+        codex_request: Box<ClientRequest>,
         request_context: RequestContext,
         app_server_client_name: Option<String>,
         client_version: Option<String>,
@@ -949,7 +950,8 @@ impl MessageProcessor {
             request_id: codex_request.id().clone(),
         };
 
-        let result: Result<Option<ClientResponsePayload>, JSONRPCErrorError> = match codex_request {
+        let result: Result<Option<ClientResponsePayload>, JSONRPCErrorError> = match *codex_request
+        {
             ClientRequest::Initialize { .. } => {
                 panic!("Initialize should be handled before initialized request dispatch");
             }

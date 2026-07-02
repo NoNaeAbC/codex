@@ -185,7 +185,6 @@ fn install_network_seccomp_filter_on_current_thread(
 
     match mode {
         NetworkSeccompMode::Restricted => {
-            deny_syscall(&mut rules, libc::SYS_connect);
             deny_syscall(&mut rules, libc::SYS_accept);
             deny_syscall(&mut rules, libc::SYS_accept4);
             deny_syscall(&mut rules, libc::SYS_bind);
@@ -204,7 +203,9 @@ fn install_network_seccomp_filter_on_current_thread(
             deny_syscall(&mut rules, libc::SYS_setsockopt);
 
             // For `socket` we allow AF_UNIX (arg0 == AF_UNIX) and deny
-            // everything else.
+            // everything else. `connect` stays available so restricted
+            // commands can talk to explicitly exposed local Unix sockets such
+            // as the Wayland GUI proxy without opening IP networking.
             let unix_only_rule = SeccompRule::new(vec![SeccompCondition::new(
                 0, // first argument (domain)
                 SeccompCmpArgLen::Dword,

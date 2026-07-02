@@ -346,6 +346,53 @@ fn validate_dynamic_tools(tools: &[DynamicToolSpec]) -> Result<(), String> {
     Ok(())
 }
 
+fn gui_dependency_env_for_current_process(
+    dynamic_tools: &[DynamicToolSpec],
+) -> HashMap<String, String> {
+    gui_dependency_env_from_lookup(dynamic_tools, |key| std::env::var(key).ok())
+}
+
+fn gui_dependency_env_from_lookup<F>(
+    dynamic_tools: &[DynamicToolSpec],
+    mut lookup: F,
+) -> HashMap<String, String>
+where
+    F: FnMut(&str) -> Option<String>,
+{
+    fn is_gui_tool(tool: &DynamicToolSpec) -> bool {
+        match tool {
+            DynamicToolSpec::Function(function) => function.name.starts_with("gui_"),
+            DynamicToolSpec::Namespace(namespace) => {
+                namespace.tools.iter().any(|tool| match tool {
+                    DynamicToolNamespaceTool::Function(function) => {
+                        function.name.starts_with("gui_")
+                    }
+                })
+            }
+        }
+    }
+
+    if !dynamic_tools.iter().any(is_gui_tool) {
+        return HashMap::new();
+    }
+
+    let mut env = HashMap::new();
+
+    if let Some(value) = lookup("WAYLAND_DISPLAY")
+        && !value.trim().is_empty()
+    {
+        env.insert("WAYLAND_DISPLAY".to_string(), value);
+    }
+
+    if let Some(value) = lookup("XDG_RUNTIME_DIR")
+        && !value.trim().is_empty()
+    {
+        env.insert("XDG_RUNTIME_DIR".to_string(), value);
+    }
+
+    env
+}
+
 #[derive(Clone)]
 pub(crate) struct ThreadRequestProcessor {
     pub(super) auth_manager: Arc<AuthManager>,
@@ -1148,6 +1195,7 @@ impl ThreadRequestProcessor {
         if !dynamic_tools.is_empty() {
             validate_dynamic_tools(&dynamic_tools).map_err(invalid_request)?;
         }
+        let gui_dependency_env = gui_dependency_env_for_current_process(&dynamic_tools);
         // Count callable functions rather than top-level namespace containers.
         let dynamic_tool_count: usize = dynamic_tools
             .iter()
@@ -1198,6 +1246,9 @@ impl ThreadRequestProcessor {
                 CodexErr::UnsupportedOperation(message) => method_not_found(message),
                 err => internal_error(format!("error creating thread: {err}")),
             })?;
+        if !gui_dependency_env.is_empty() {
+            thread.set_dependency_env(gui_dependency_env).await;
+        }
         let session_telemetry = thread.session_telemetry();
         session_telemetry.record_startup_phase(
             "thread_start_create_thread",

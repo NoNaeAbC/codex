@@ -42,6 +42,7 @@ pub(crate) struct Session {
     pub(super) pending_mcp_server_refresh_config: Mutex<Option<McpServerRefreshConfig>>,
     pub(crate) conversation: Arc<RealtimeConversationManager>,
     pub(crate) active_turn: Mutex<Option<ActiveTurn>>,
+    dependency_env: Mutex<HashMap<String, String>>,
     pub(crate) input_queue: InputQueue,
     pub(crate) guardian_review_session: GuardianReviewSessionManager,
     pub(crate) services: SessionServices,
@@ -474,6 +475,14 @@ impl Session {
     pub(crate) async fn originator(&self) -> String {
         let state = self.state.lock().await;
         state.session_configuration.originator.clone()
+    }
+
+    pub(crate) async fn set_dependency_env(&self, values: HashMap<String, String>) {
+        *self.dependency_env.lock().await = values;
+    }
+
+    pub(crate) async fn dependency_env(&self) -> HashMap<String, String> {
+        self.dependency_env.lock().await.clone()
     }
 
     #[instrument(name = "session_init", level = "info", skip_all)]
@@ -1140,6 +1149,7 @@ impl Session {
                 pending_mcp_server_refresh_config: Mutex::new(None),
                 conversation: Arc::new(RealtimeConversationManager::new()),
                 active_turn: Mutex::new(None),
+                dependency_env: Mutex::new(HashMap::new()),
                 input_queue: InputQueue::new(),
                 guardian_review_session: GuardianReviewSessionManager::default(),
                 services,

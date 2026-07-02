@@ -1053,6 +1053,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
 }
 
 fn thread_start_params_from_config(config: &Config) -> ThreadStartParams {
+    let dynamic_tools = codex_tui::enabled_gui_dynamic_tool_specs();
     let permissions = permissions_selection_from_config(config);
     let sandbox = permissions.is_none().then(|| {
         sandbox_mode_from_permission_profile(
@@ -1072,6 +1073,7 @@ fn thread_start_params_from_config(config: &Config) -> ThreadStartParams {
         config: thread_config_overrides_from_config(config),
         ephemeral: Some(config.ephemeral),
         thread_source: Some(ThreadSource::User),
+        dynamic_tools: (!dynamic_tools.is_empty()).then_some(dynamic_tools),
         ..ThreadStartParams::default()
     }
 }
@@ -1704,16 +1706,31 @@ async fn handle_server_request(
             .await
         }
         ServerRequest::DynamicToolCall { request_id, params } => {
-            reject_server_request(
-                client,
-                request_id,
-                &method,
-                format!(
-                    "dynamic tool calls are not supported in exec mode for thread `{}`",
-                    params.thread_id
-                ),
-            )
-            .await
+            if let Some(response) = codex_tui::maybe_handle_gui_dynamic_tool_call(&params).await {
+                match serde_json::to_value(response) {
+                    Ok(value) => resolve_server_request(client, request_id, value, &method).await,
+                    Err(err) => {
+                        reject_server_request(
+                            client,
+                            request_id,
+                            &method,
+                            format!("failed to serialize GUI dynamic tool response: {err}"),
+                        )
+                        .await
+                    }
+                }
+            } else {
+                reject_server_request(
+                    client,
+                    request_id,
+                    &method,
+                    format!(
+                        "dynamic tool calls are not supported in exec mode for thread `{}`",
+                        params.thread_id
+                    ),
+                )
+                .await
+            }
         }
         ServerRequest::ChatgptAuthTokensRefresh { request_id, .. } => {
             reject_server_request(

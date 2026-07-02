@@ -10,6 +10,7 @@ use crate::app_event::ConnectorsSnapshot;
 use crate::app_info::app_info_from_api;
 use crate::app_server_session::AppServerSession;
 use crate::app_server_session::status_account_display_from_auth_mode;
+use crate::gui_tools::maybe_handle_dynamic_tool_call;
 use codex_app_server_client::AppServerEvent;
 use codex_app_server_protocol::AuthMode;
 use codex_app_server_protocol::ServerNotification;
@@ -181,6 +182,35 @@ impl App {
         app_server_client: &AppServerSession,
         request: ServerRequest,
     ) {
+        if let ServerRequest::DynamicToolCall { request_id, params } = &request
+            && let Some(response) = maybe_handle_dynamic_tool_call(params).await
+        {
+            match serde_json::to_value(response) {
+                Ok(result) => {
+                    if let Err(err) = app_server_client
+                        .resolve_server_request(request_id.clone(), result)
+                        .await
+                    {
+                        tracing::warn!("failed to resolve GUI dynamic tool call: {err}");
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!("failed to serialize GUI dynamic tool response: {err}");
+                    if let Err(reject_err) = self
+                        .reject_app_server_request(
+                            app_server_client,
+                            request_id.clone(),
+                            format!("failed to serialize GUI dynamic tool response: {err}"),
+                        )
+                        .await
+                    {
+                        tracing::warn!("{reject_err}");
+                    }
+                }
+            }
+            return;
+        }
+
         if let Some(unsupported) = self
             .pending_app_server_requests
             .note_server_request(&request)

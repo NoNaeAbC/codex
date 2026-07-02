@@ -125,10 +125,20 @@ mod get_git_diff;
 mod git_action_directives;
 mod goal_display;
 mod goal_files;
+mod gui_backend;
+#[cfg(unix)]
+mod gui_backend_wayland;
+mod gui_tools;
+#[cfg(unix)]
+mod gui_vulkan_dmabuf;
+mod gui_wayland_generated;
 mod history_cell;
 mod hooks_rpc;
 mod ide_context;
 pub(crate) mod insert_history;
+mod wayland_protocol_registry;
+pub use gui_tools::enabled_dynamic_tool_specs as enabled_gui_dynamic_tool_specs;
+pub use gui_tools::maybe_handle_dynamic_tool_call as maybe_handle_gui_dynamic_tool_call;
 pub use insert_history::insert_history_lines;
 mod key_hint;
 mod keymap;

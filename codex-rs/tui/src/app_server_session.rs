@@ -6,6 +6,7 @@
 mod fs;
 
 use crate::bottom_pane::FeedbackAudience;
+use crate::gui_tools;
 use crate::legacy_core::config::Config;
 use crate::permission_compat::legacy_compatible_permission_profile;
 use crate::service_tier_resolution;
@@ -1401,6 +1402,7 @@ fn thread_start_params_from_config(
     remote_cwd_override: Option<&std::path::Path>,
     session_start_source: Option<ThreadStartSource>,
 ) -> ThreadStartParams {
+    let dynamic_tools = gui_tools::enabled_dynamic_tool_specs();
     let permissions = permissions_selection_from_config(config, thread_params_mode);
     let sandbox = permissions
         .is_none()
@@ -1425,6 +1427,7 @@ fn thread_start_params_from_config(
         ephemeral: Some(config.ephemeral),
         session_start_source,
         thread_source: Some(ThreadSource::User),
+        dynamic_tools: (!dynamic_tools.is_empty()).then_some(dynamic_tools),
         developer_instructions: with_terminal_visualization_instructions(
             config, /*control_instructions*/ None,
         ),

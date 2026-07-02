@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use crate::exec::ExecParams;
+use crate::exec_env::apply_dependency_env;
 use crate::exec_policy::ExecApprovalRequest;
 use crate::function_tool::FunctionCallError;
 use crate::session::turn_context::TurnContext;
@@ -190,7 +191,14 @@ async fn run_exec_like(args: RunExecLikeArgs) -> Result<FunctionToolOutput, Func
         cwd: exec_params.cwd.clone(),
         timeout_ms: exec_params.expiration.timeout_ms(),
         cancellation_token,
-        env: exec_params.env.clone(),
+        env: {
+            let mut env = exec_params.env.clone();
+            let dependency_env = session.dependency_env().await;
+            if !dependency_env.is_empty() {
+                apply_dependency_env(&mut env, &dependency_env);
+            }
+            env
+        },
         explicit_env_overrides,
         network: exec_params.network.clone(),
         sandbox_permissions: effective_additional_permissions.sandbox_permissions,
